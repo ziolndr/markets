@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "vertical": "markets",
+  "product": "MARKETS",
+  "release_id": "20260722T210411Z",
+  "created_at": "2026-07-22T21:04:37.850530+00:00",
+  "count": 7309,
+  "units": 1,
+  "renderer": "market-v1",
+  "measurement": {
+    "dimensions": 72,
+    "use_freq": true
+  },
+  "sources": [
+    "signals",
+    "markets",
+    "trade-signals",
+    "market-signals"
+  ],
+  "index": {
+    "kind": "dedicated-live-index",
+    "metadata": "/Users/joeltroutii/Downloads/AGI_VERTICAL_PRODUCTS/markets/field/live_index/metadata.sqlite3",
+    "vectors": "/Users/joeltroutii/Downloads/AGI_VERTICAL_PRODUCTS/markets/field/live_index/vectors.f32",
+    "norms": "/Users/joeltroutii/Downloads/AGI_VERTICAL_PRODUCTS/markets/field/live_index/norms.f32"
+  }
+}

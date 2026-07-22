@@ -4,76 +4,80 @@ from __future__ import annotations
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
+from typing import Any
 import argparse
 import json
+import math
 import os
+import sqlite3
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "vertical.json").read_text())
-BACKEND = os.environ.get(
-    "SUMMON_BACKEND_URL",
-    "http://127.0.0.1:8787",
-).rstrip("/")
+LIVE = ROOT / "field" / "live_index"
+STATE = json.loads((LIVE / "state.json").read_text())
 
-TYPES = {
-    str(value).strip().lower()
-    for value in CONFIG.get("types", [])
-}
-SOURCES = [
-    str(value).strip().lower()
-    for value in CONFIG.get("sources", [])
-]
+DIM = int(STATE.get("dim") or 72)
+COUNT = int(STATE.get("count") or 0)
+EMBED_URL = os.environ.get(
+    "ARBITER_EMBED_URL",
+    "http://127.0.0.1:8000/v1/embed",
+)
 
-def clean(value: object) -> str:
-    return str(value or "").strip().lower()
+VECTORS = np.memmap(
+    LIVE / "vectors.f32",
+    dtype="<f4",
+    mode="r",
+    shape=(COUNT, DIM),
+)
+NORMS = np.memmap(
+    LIVE / "norms.f32",
+    dtype="<f4",
+    mode="r",
+    shape=(COUNT,),
+)
 
-def matches(row: dict) -> bool:
-    kind = clean(
-        row.get("type")
-        or row.get("object_type")
-        or row.get("format")
-        or row.get("record_type")
-        or (row.get("metadata") or {}).get("type")
-    )
-    source = clean(
-        row.get("source")
-        or row.get("provider")
-        or row.get("source_name")
-        or (row.get("metadata") or {}).get("source")
-    )
+def vector_from(value: Any):
+    if isinstance(value, list):
+        if (
+            len(value) == DIM
+            and all(isinstance(item, (int, float)) for item in value)
+        ):
+            return value
+        if value:
+            return vector_from(value[0])
 
-    if kind in TYPES:
-        return True
+    if isinstance(value, dict):
+        for key in (
+            "embedding",
+            "embeddings",
+            "vector",
+            "vectors",
+            "data",
+            "result",
+            "results",
+        ):
+            if key in value:
+                found = vector_from(value[key])
+                if found is not None:
+                    return found
 
-    return any(
-        wanted == source or wanted in source
-        for wanted in SOURCES
-    )
+    return None
 
-def universal_search(
-    text: str,
-    limit: int,
-    offset: int,
-) -> dict:
-    output: list[dict] = []
-    raw_offset = 0
-    field_count = 0
-    elapsed_ms = 0.0
+def embed(text: str) -> np.ndarray:
+    payloads = [
+        {"texts": [text]},
+        {"input": [text]},
+        {"text": text},
+        {"inputs": [text]},
+    ]
+    last_error = None
 
-    skipped = 0
-
-    for _ in range(14):
-        payload = json.dumps(
-            {
-                "text": text,
-                "k": 200,
-                "offset": raw_offset,
-            }
-        ).encode()
-
+    for payload in payloads:
         request = Request(
-            f"{BACKEND}/field/v1/search",
-            data=payload,
+            EMBED_URL,
+            data=json.dumps(payload).encode(),
             headers={
                 "content-type": "application/json",
                 "accept": "application/json",
@@ -81,55 +85,159 @@ def universal_search(
             method="POST",
         )
 
-        with urlopen(request, timeout=180) as response:
-            data = json.load(response)
+        try:
+            with urlopen(request, timeout=90) as response:
+                data = json.load(response)
 
-        rows = (
-            data.get("results")
-            or data.get("matches")
-            or data.get("items")
-            or []
-        )
+            vector = vector_from(data)
 
-        field_count = int(
-            data.get("field_count")
-            or field_count
-            or 0
-        )
-        elapsed_ms += float(
-            data.get("elapsed_ms")
-            or 0
-        )
-
-        if not rows:
-            break
-
-        for row in rows:
-            if not isinstance(row, dict) or not matches(row):
+            if vector is None:
                 continue
 
-            if skipped < offset:
-                skipped += 1
-                continue
+            output = np.asarray(vector, dtype=np.float32)
 
-            output.append(row)
+            if output.shape == (DIM,):
+                return output
+        except Exception as error:
+            last_error = error
 
-            if len(output) >= limit:
-                break
+    raise RuntimeError(
+        f"ARBITER query embedding unavailable: {last_error!r}"
+    )
 
-        if len(output) >= limit or len(rows) < 200:
-            break
+def search(text: str, limit: int, offset: int):
+    query = embed(text)
+    query_norm = float(np.linalg.norm(query))
 
-        raw_offset += len(rows)
+    if not math.isfinite(query_norm) or query_norm <= 0:
+        raise RuntimeError("ARBITER returned a zero query vector")
+
+    wanted = min(COUNT, max(1, limit + offset))
+    scores = np.empty(COUNT, dtype=np.float32)
+
+    for start in range(0, COUNT, 100000):
+        end = min(COUNT, start + 100000)
+        dots = np.asarray(
+            VECTORS[start:end] @ query,
+            dtype=np.float32,
+        )
+        denominators = (
+            np.asarray(NORMS[start:end], dtype=np.float32)
+            * query_norm
+        )
+        np.divide(
+            dots,
+            denominators,
+            out=dots,
+            where=denominators > 0,
+        )
+        dots[denominators <= 0] = -np.inf
+        scores[start:end] = dots
+
+    if wanted >= COUNT:
+        candidates = np.argsort(scores)[::-1]
+    else:
+        candidates = np.argpartition(
+            scores,
+            COUNT - wanted,
+        )[COUNT - wanted:]
+        candidates = candidates[
+            np.argsort(scores[candidates])[::-1]
+        ]
+
+    selected = candidates[offset:offset + limit]
+
+    connection = sqlite3.connect(
+        f"file:{LIVE / 'metadata.sqlite3'}?mode=ro",
+        uri=True,
+    )
+    connection.row_factory = sqlite3.Row
+
+    rows_by_id = {}
+
+    if len(selected):
+        placeholders = ",".join("?" for _ in selected)
+        rows = connection.execute(
+            f"SELECT * FROM items WHERE row_id IN ({placeholders})",
+            [int(value) for value in selected],
+        )
+        rows_by_id = {
+            int(row["row_id"]): row
+            for row in rows
+        }
+
+    results = []
+
+    for rank, local_id in enumerate(
+        selected,
+        start=offset + 1,
+    ):
+        row = rows_by_id.get(int(local_id))
+
+        if row is None:
+            continue
+
+        extra = {}
+
+        if row["extra_json"]:
+            try:
+                parsed = json.loads(row["extra_json"])
+                if isinstance(parsed, dict):
+                    extra = parsed
+            except Exception:
+                pass
+
+        result = dict(extra)
+
+        core = {
+            "id": (
+                row["source_id"]
+                or f"{CONFIG['slug']}:{local_id}"
+            ),
+            "source_id": row["source_id"],
+            "source": row["source"],
+            "type": row["type"],
+            "title": row["title"],
+            "year": row["year"],
+            "external_url": row["external_url"],
+            "publisher": row["publisher"],
+            "availability": row["availability"],
+            "overview": row["overview"],
+            "imageUrl": row["image_url"],
+            "posterPath": row["poster_path"],
+            "backdropPath": row["backdrop_path"],
+            "global_row_id": row["global_row_id"],
+            "vertical": CONFIG["slug"],
+            "renderer": CONFIG["renderer"],
+            "rank": rank,
+            "score": float(scores[int(local_id)]),
+            "resonance": float(scores[int(local_id)]),
+        }
+
+        if row["genres_json"]:
+            try:
+                core["genres"] = json.loads(row["genres_json"])
+            except Exception:
+                core["genres"] = row["genres_json"]
+
+        for key, value in core.items():
+            if value not in (None, ""):
+                result[key] = value
+
+        results.append(result)
+
+    connection.close()
 
     return {
+        "ok": True,
         "query": text,
         "vertical": CONFIG["slug"],
         "product": CONFIG["name"],
-        "count": len(output),
-        "field_count": field_count,
-        "elapsed_ms": elapsed_ms,
-        "results": output,
+        "count": len(results),
+        "field_count": COUNT,
+        "dim": DIM,
+        "use_freq": True,
+        "results": results,
     }
 
 class Handler(SimpleHTTPRequestHandler):
@@ -140,13 +248,12 @@ class Handler(SimpleHTTPRequestHandler):
             **kwargs,
         )
 
-    def send_json(self, status: int, payload: object) -> None:
+    def send_json(self, status: int, payload: object):
         raw = json.dumps(
             payload,
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode()
-
         self.send_response(status)
         self.send_header(
             "content-type",
@@ -156,14 +263,11 @@ class Handler(SimpleHTTPRequestHandler):
             "content-length",
             str(len(raw)),
         )
-        self.send_header(
-            "cache-control",
-            "no-store",
-        )
+        self.send_header("cache-control", "no-store")
         self.end_headers()
         self.wfile.write(raw)
 
-    def do_GET(self) -> None:
+    def do_GET(self):
         route = self.path.split("?", 1)[0]
 
         if route in {
@@ -171,60 +275,34 @@ class Handler(SimpleHTTPRequestHandler):
             "/field/v1/manifest",
             "/api/health",
         }:
-            try:
-                with urlopen(
-                    f"{BACKEND}/field/v1/manifest",
-                    timeout=20,
-                ) as response:
-                    universal = json.load(response)
-
-                self.send_json(
-                    200,
-                    {
-                        "ok": True,
-                        "vertical": CONFIG["slug"],
-                        "product": CONFIG["name"],
-                        "domain": CONFIG["domain"],
-                        "renderer": CONFIG["renderer"],
-                        "types": CONFIG["types"],
-                        "source_names": CONFIG["sources"],
-                        "universal_count": int(
-                            universal.get("count")
-                            or 0
-                        ),
-                        "universal_units": int(
-                            universal.get("units")
-                            or 0
-                        ),
-                        "dimensions": int(
-                            universal.get("dim")
-                            or 72
-                        ),
-                    },
-                )
-            except Exception as error:
-                self.send_json(
-                    502,
-                    {
-                        "error": "manifest unavailable",
-                        "detail": repr(error),
-                    },
-                )
+            self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "schema_version": 2,
+                    "vertical": CONFIG["slug"],
+                    "product": CONFIG["name"],
+                    "domain": CONFIG["domain"],
+                    "renderer": CONFIG["renderer"],
+                    "count": COUNT,
+                    "dim": DIM,
+                    "use_freq": True,
+                    "index": "dedicated",
+                    "sources": CONFIG.get("sources", []),
+                },
+            )
             return
 
         super().do_GET()
 
-    def do_POST(self) -> None:
+    def do_POST(self):
         route = self.path.split("?", 1)[0]
 
         if route not in {
             "/api/search",
             "/field/v1/search",
         }:
-            self.send_json(
-                404,
-                {"error": "not found"},
-            )
+            self.send_json(404, {"error": "not found"})
             return
 
         try:
@@ -232,80 +310,61 @@ class Handler(SimpleHTTPRequestHandler):
                 self.headers.get("content-length")
                 or 0
             )
-            payload = json.loads(
-                self.rfile.read(size)
-            )
+            body = json.loads(self.rfile.read(size))
             text = str(
-                payload.get("text")
-                or payload.get("query")
-                or payload.get("q")
+                body.get("text")
+                or body.get("query")
+                or body.get("q")
                 or ""
             ).strip()
 
             if not text:
-                raise ValueError(
-                    "text is required"
-                )
+                raise ValueError("text is required")
 
             limit = max(
                 1,
                 min(
                     100,
                     int(
-                        payload.get("k")
-                        or payload.get("limit")
+                        body.get("k")
+                        or body.get("limit")
                         or 24
                     ),
                 ),
             )
-
             offset = max(
                 0,
-                int(payload.get("offset") or 0),
+                int(body.get("offset") or 0),
             )
 
             self.send_json(
                 200,
-                universal_search(
-                    text,
-                    limit,
-                    offset,
-                ),
+                search(text, limit, offset),
             )
         except Exception as error:
             self.send_json(
                 500,
                 {
-                    "error": "vertical search failed",
+                    "error": "dedicated vertical search failed",
                     "detail": repr(error),
                 },
             )
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=8810,
-    )
-    parser.add_argument(
-        "--host",
-        default="127.0.0.1",
-    )
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
 
     server = ThreadingHTTPServer(
         (args.host, args.port),
         Handler,
     )
-
     print(
-        f"{CONFIG['name']} · "
-        f"http://{args.host}:{args.port} · "
-        f"backend {BACKEND}",
+        f"{CONFIG['name']} · dedicated {COUNT:,}-object field · "
+        f"http://{args.host}:{args.port}",
         flush=True,
     )
-
     server.serve_forever()
 
 if __name__ == "__main__":

@@ -23,7 +23,8 @@
   "sources": [
     "signals",
     "markets",
-    "commerce"
+    "trade-signals",
+    "market-signals"
   ],
   "tagline": "Find market structure and signals by meaning.",
   "placeholder": "Describe the setup, pressure, regime, or market behavior.",
