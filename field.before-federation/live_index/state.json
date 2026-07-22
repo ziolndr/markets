@@ -1,0 +1,14 @@
+{
+  "schema_version": 2,
+  "vertical": "markets",
+  "count": 7309,
+  "dim": 72,
+  "use_freq": true,
+  "built_at": "2026-07-22T21:04:37.848362+00:00",
+  "sources": {
+    "signals": 7309
+  },
+  "types": {
+    "signal": 7309
+  }
+}

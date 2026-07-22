@@ -21,10 +21,7 @@
     "market_signal"
   ],
   "sources": [
-    "signals",
-    "markets",
-    "trade-signals",
-    "market-signals"
+    "signals"
   ],
   "tagline": "Find market structure and signals by meaning.",
   "placeholder": "Describe the setup, pressure, regime, or market behavior.",
@@ -34,5 +31,7 @@
     "assets exposed to shipping disruption without obvious headlines"
   ],
   "accent": "#c8f0e8",
-  "renderer": "market-v1"
+  "renderer": "market-v1",
+  "mode": "filtered_market",
+  "field_dir": "/Users/joeltroutii/ARBITER_VERTICAL_FIELDS/markets"
 }

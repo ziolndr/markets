@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.actualgeneralintelligence.summon.connector.market-signals</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3</string>
+		<string>/Users/joeltroutii/Library/Application Support/SUMMON/market-signals-stream/bin/market_signals_stream.py</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>PYTHONUNBUFFERED</key>
+		<string>1</string>
+		<key>SUMMON_NEWS_ROOT</key>
+		<string>/Users/joeltroutii/Library/Application Support/SUMMON/market-signals-stream</string>
+		<key>SUMMON_NEWS_FEEDS</key>
+		<string>/Users/joeltroutii/Library/Application Support/SUMMON/market-signals-stream/config/feeds.tsv</string>
+		<key>SUMMON_NEWS_MAX_ITEMS_PER_FEED</key>
+		<string>100</string>
+		<key>SUMMON_NEWS_MAX_RECORDS_PER_RUN</key>
+		<string>800</string>
+		<key>SUMMON_NEWS_BATCH_SIZE</key>
+		<string>100</string>
+		<key>SUMMON_NEWS_MAX_QUEUE_FILES</key>
+		<string>12</string>
+		<key>SUMMON_NEWS_MAX_AGE_DAYS</key>
+		<string>30</string>
+		<key>ARBITER_PUBLIC_EMBED</key>
+		<string>https://api.arbiter.traut.ai/public/embed</string>
+		<key>ARBITER_EMBED_URL</key>
+		<string>http://127.0.0.1:8000/v1/embed</string>
+		<key>SUMMON_EMBED_ENDPOINT</key>
+		<string>https://api.arbiter.traut.ai/public/embed</string>
+		<key>SUMMON_FULL_THROTTLE</key>
+		<string>1</string>
+		<key>SUMMON_THROTTLE_MODE</key>
+		<string>full</string>
+		<key>SUMMON_INGEST_MODE</key>
+		<string>full</string>
+		<key>SUMMON_DAY_PERFORMANCE_MODE</key>
+		<string>0</string>
+		<key>EMBED_URL</key>
+		<string>http://127.0.0.1:8000/v1/embed</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>Nice</key>
+	<integer>10</integer>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/joeltroutii/Library/Logs/SUMMON/market-signals-stream/collector.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/joeltroutii/Library/Logs/SUMMON/market-signals-stream/collector.error.log</string>
+</dict>
+</plist>

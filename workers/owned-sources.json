@@ -1,0 +1,10 @@
+{
+  "vertical": "markets",
+  "sources": [
+    "signals",
+    "markets",
+    "market",
+    "trade-signals",
+    "market-signals"
+  ]
+}
