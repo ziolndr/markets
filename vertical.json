@@ -1,0 +1,37 @@
+{
+  "slug": "markets",
+  "name": "MARKETS",
+  "repo": "agi-markets",
+  "domain": "markets.actualgeneralintelligence.com",
+  "filter": "markets",
+  "types": [
+    "stock",
+    "etf",
+    "fund",
+    "etn",
+    "preferred_stock",
+    "warrant",
+    "stock_quote",
+    "etf_quote",
+    "fund_quote",
+    "index_quote",
+    "crypto_quote",
+    "commodity_quote",
+    "trade_signal",
+    "market_signal"
+  ],
+  "sources": [
+    "signals",
+    "markets",
+    "commerce"
+  ],
+  "tagline": "Find market structure and signals by meaning.",
+  "placeholder": "Describe the setup, pressure, regime, or market behavior.",
+  "examples": [
+    "companies quietly benefiting from power-grid bottlenecks",
+    "a market signal where price strength hides deteriorating breadth",
+    "assets exposed to shipping disruption without obvious headlines"
+  ],
+  "accent": "#c8f0e8",
+  "renderer": "market-v1"
+}

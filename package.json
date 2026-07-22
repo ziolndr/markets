@@ -1,0 +1,9 @@
+{
+  "name": "agi-markets",
+  "private": false,
+  "version": "1.0.0",
+  "description": "Find market structure and signals by meaning.",
+  "scripts": {
+    "dev": "python3 server.py --port 8817"
+  }
+}
